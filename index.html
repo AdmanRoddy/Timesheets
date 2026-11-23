@@ -1835,6 +1835,9 @@ function halfRound(t){
 /* paid from his real clock-in on a job with the start-time rule: supers, GFs and foremen by default; a PM or admin can
    switch it on or off for anyone (Employees tab) */
 const earlyOk = e => !!e && (e.early===true || (e.early!==false && (e.role==="foreman" || e.role==="super")));
+/* v85: a personal limit on how early a man who is paid from his real clock-in may start (Employees tab, minutes; 0 = no limit) */
+const earlyCap = e => (e && +e.earlyMax > 0) ? +e.earlyMax : 0;
+const capIso = (startIso, e) => new Date(ms(startIso) - earlyCap(e)*60000).toISOString();
 const jobGrace = j => hasNum(j && j.rndGrace) ? +j.rndGrace : 30;
 /* The grace repeats every hour after it starts (they take the half hour going home): on a 7:00-3:30 job, out at 3:00-3:29
    pays through 3:30, 4:00-4:29 through 4:30, 5:00-5:29 through 5:30, and so on. Returns the paid end for a clock-out
@@ -1887,6 +1890,7 @@ function paidSpan(p){
       const date = p.date || T.dateOf(p.tin);
       const start = T.atHM(date, jobStart(j)), quit = jobQuitIso(j, date);
       if(start && ms(p.tin) < ms(start) && !earlyOk(emp(p.empId))) tin = start;   // in early: pays from the start of the shift (not supers, GFs, foremen)
+      else if(start && earlyCap(emp(p.empId)) && ms(tin) < ms(capIso(start, emp(p.empId)))) tin = capIso(start, emp(p.empId));   // v85: his own limit (30 minutes early, say)
       const mid = p.split && sameDayAll(p).some(x=>x && x.split===p.split && x.id!==p.id && String(x.tin) > String(p.tin));   // a split day's hand-off between POs is not a clock-out
       if(quit && p.tout && !mid){
         tout = graceEnd(j, quit, p.tout) || near(p.tout);                    // 3:00-3:29 pays through 3:30, 5:00-5:29 through 5:30
@@ -1897,6 +1901,10 @@ function paidSpan(p){
   if(okShift(p.shift)==="night" && !earlyOk(emp(p.empId))){
     const ns = nightStartIso(p);
     if(ns && ms(tin) < ms(ns) && (!tout || ms(tout) > ms(ns))) tin = ns;      // in early on nights: pays from the night start
+  }
+  else if(okShift(p.shift)==="night" && earlyCap(emp(p.empId))){
+    const ns = nightStartIso(p), e = emp(p.empId);
+    if(ns && ms(tin) < ms(capIso(ns, e)) && (!tout || ms(tout) > ms(ns))) tin = capIso(ns, e);   // v85: his own limit on nights
   }
   /* moved from another job: his day is continuous, so this leg picks up where the last leg's paid span ended -
      nothing paid twice inside the grace window, nothing lost at the hand-off */
@@ -1989,7 +1997,13 @@ function clockSplit(p, j, used){
   if(night && tin.getTime() < start.getTime() - 12*3600000) start = new Date(start.getTime() - 24*3600000);   // clocked in after midnight: last evening's shift
   const unpaid = Math.max(0, (tout-tin)/3600000 - H);                    // the meal period sits inside the regular stretch
   const quit = new Date((!night && jobQuitIso(j, date)) || (start.getTime() + (R + (+db.settings.mealMin||0)/60)*3600000));   // the scheduled quitting time (3:30, 2:30 AM on nights), whatever meal came out of his day
-  const otEnd = new Date(quit.getTime() + W*3600000);
+  let otEnd = new Date(quit.getTime() + W*3600000);
+  /* v85, in late and stayed late: the time he works past the end of the OT window makes up the time he missed at the
+     start, hour for hour (never more than he was late). In at 6:30 PM for a 6:00 start and out at 7:00 AM is 8 / 4, not
+     7.5 / 4 / 0.5. A man who is late and leaves at the normal time makes nothing up: fewer Reg hours, as before. */
+  const firstLeg = !(used && ((+used.rt||0)+(+used.ot||0)) > 0) && !earlierLegs(p).length;   // a later leg of a moved day starts "late" by design: no make-up there
+  const slide = firstLeg ? Math.max(0, Math.min((tin - start)/3600000, (tout - otEnd)/3600000)) : 0;
+  if(slide > 0.001){ quit.setTime(quit.getTime() + slide*3600000); otEnd = new Date(otEnd.getTime() + slide*3600000); }
   const clip = (a,b) => Math.max(0, (Math.min(tout,b)-Math.max(tin,a))/3600000);
   const early = clip(new Date(0), start);
   let reg = Math.max(0, clip(start, quit) - unpaid);
@@ -2007,6 +2021,7 @@ function clockSplit(p, j, used){
   const room = Math.max(0, W - (+used.ot||0));                           // 4 hours of 1.5x a day, then 2x
   if(ot > room + 0.001){ dt = r2(dt + ot - room); ot = r2(room); }
   const why = dayTxt+(night?" night":"")+", "+T.clock(start.toISOString())+" start: Reg to "+T.clock(quit.toISOString())+", OT to "+T.clock(otEnd.toISOString())+", then DT"+
+    (slide>0.001 ? "; in "+hrs(slide)+" h late and stayed late: the windows moved "+hrs(slide)+" h later" : "")+
     (early>0.001 ? "; in before the start ("+hrs(early)+" h) is "+(db.settings.earlyAs==="ot"?"OT":"DT") : "")+
     ((used.rt||used.ot) ? "; earlier legs today used "+hrs(used.rt||0)+" Reg, "+hrs(used.ot||0)+" OT" : "");
   return {rt, ot, dt, why};
@@ -2945,7 +2960,8 @@ function renderCrew(keepFilters){
           ? '<select data-e="'+e.id+'" data-p="color" style="min-width:110px;'+(e.color?'background:#'+e.color+';color:#0b2339':'')+'">'+[PALETTE[0]].concat([...PALETTE.slice(1)].sort((x,y)=>ABC(x[1],y[1]))).map(c=>'<option value="'+c[0]+'"'+(e.color===c[0]?" selected":"")+">"+c[1]+"</option>").join("")+"</select>"
           : (foremanColor(e.id)?'<span class="swatch" style="background:#'+foremanColor(e.id)+'"></span><span class="mini">'+esc((foremanOf(e.id)||{}).name||"")+"</span>":'<span class="mini">'+(OFFICE.includes(e.role)?"":"no foreman")+"</span>"))+"</td>"+
         '<td style="text-align:center"><input type="checkbox" data-e="'+e.id+'" data-p="early"'+(earlyOk(e)?" checked":"")+(canEarly()?"":" disabled")+
-          ' title="'+(earlyOk(e)?"Paid from his real clock-in":"Paid from the job start time (7:00) however early he clocks in")+(e.early===undefined?" (default for a "+e.role+")":" (set by the office)")+(canEarly()?"":". A PM or admin can change this.")+'"></td>'+
+          ' title="'+(earlyOk(e)?"Paid from his real clock-in":"Paid from the job start time (7:00) however early he clocks in")+(e.early===undefined?" (default for a "+e.role+")":" (set by the office)")+(canEarly()?"":". A PM or admin can change this.")+'">'+
+          (earlyOk(e) ? '<select data-e="'+e.id+'" data-p="earlyMax"'+(canEarly()?"":" disabled")+' title="The earliest he can clock in and be paid, before the shift start" style="display:block;margin:4px auto 0;font-size:12px;min-width:0">'+[[0,"any time"],[15,"15 min max"],[30,"30 min max"],[45,"45 min max"],[60,"1 hr max"]].map(o=>'<option value="'+o[0]+'"'+(earlyCap(e)===o[0]?" selected":"")+">"+o[1]+"</option>").join("")+"</select>" : "")+'</td>'+
         (adm ? '<td class="n"><input class="h num" type="number" step="0.01" data-e="'+e.id+'" data-p="rate" value="'+(e.rate||0)+'"></td>'+
                '<td class="n num">'+money((e.rate||0)*db.settings.otMult)+"</td>"+
                '<td class="n num">'+money((e.rate||0)*db.settings.dtMult)+"</td>" : "")+
@@ -2960,6 +2976,7 @@ function renderCrew(keepFilters){
         tell("Someone already uses "+v+"."); renderCrew(); return;
       }
       if(p==="early"){ if(!canEarly()){ renderCrew(true); return; } const want=ev.target.checked, dflt=(e.role==="foreman"||e.role==="super"); if(want===dflt) delete e.early; else e.early=want; save(); renderCrew(true); return; }
+      if(p==="earlyMax"){ if(!canEarly()){ renderCrew(true); return; } if(+v>0) e.earlyMax = +v; else delete e.earlyMax; save(); renderCrew(true); return; }
       e[p] = p==="active" ? ev.target.checked : (p==="rate" ? +v||0 : v);
       if(p==="cls"){ const r=syncRoleToClass(e); if(r==="foreman") tell(e.name+" is a foreman in the app now. Pick his color."); else if(r==="employee") tell(e.name+" is a regular employee in the app now."); }
       if(p==="role" && OFFICE.includes(v) && e.crew!=="") { /* office people may still work a crew */ }
@@ -5365,12 +5382,12 @@ function wireK(){
     }
     await fresh;
     K.empId = empId;
-    { const e = emp(empId), lim = nightEarlyMin();
-      if(e && e.crew==="night" && lim > 0 && !K.moving){
-        const nowIso = T.now(), ns = T.atHM(T.dateOf(nowIso), jobNightStart(j));
+    { const e = emp(empId), cap = earlyCap(e), night = !!e && e.crew==="night", lim = cap || (night ? nightEarlyMin() : 0);   // v85: his own limit beats the crew's, day or night
+      if(e && (night || cap) && lim > 0 && !K.moving){
+        const nowIso = T.now(), ns = T.atHM(T.dateOf(nowIso), night ? jobNightStart(j) : jobStart(j));
         if(ns && ms(nowIso) < ms(ns) - lim*60000 && ms(nowIso) > ms(ns) - 12*3600000){      // (after midnight he is late for last night's shift, not early for tonight's)
           const from = new Date(ms(ns) - lim*60000).toISOString();
-          K.msg = "Too early. Night shift on "+crewJobTitle(j)+" starts at "+T.clock(ns)+"; you can clock in from "+T.clock(from)+". Come back then.";
+          K.msg = "Too early. "+(night?"Night shift on ":"")+crewJobTitle(j)+" starts at "+T.clock(ns)+"; you can clock in from "+T.clock(from)+". Come back then.";
           K.screen="done"; drawK(); return;
         }
       }
@@ -5800,8 +5817,8 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http"))
    keep running an old copy for days. Every 10 minutes (and whenever it wakes
    up) it checks GitHub for a newer version; if there is one it reloads itself
    the next time the keypad is sitting idle. The office gets a Reload button. */
-const APP_VERSION = "v84";                /* the label people see: from v63 on it is the same number as the build */
-const APP_BUILD = 84;                     /* what the update check compares (sw.js CACHE "adman-field-v82"); bump both together */
+const APP_VERSION = "v85";                /* the label people see: from v63 on it is the same number as the build */
+const APP_BUILD = 85;                     /* what the update check compares (sw.js CACHE "adman-field-v82"); bump both together */
 const SAMPLE_HINT = "";
 if(SAMPLE_HINT){ $("kHint").textContent = SAMPLE_HINT; $("kHint").hidden = false; }
 let UPD = {ready:null, checking:false};
