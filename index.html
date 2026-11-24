@@ -2961,7 +2961,7 @@ function renderCrew(keepFilters){
           : (foremanColor(e.id)?'<span class="swatch" style="background:#'+foremanColor(e.id)+'"></span><span class="mini">'+esc((foremanOf(e.id)||{}).name||"")+"</span>":'<span class="mini">'+(OFFICE.includes(e.role)?"":"no foreman")+"</span>"))+"</td>"+
         '<td style="text-align:center"><input type="checkbox" data-e="'+e.id+'" data-p="early"'+(earlyOk(e)?" checked":"")+(canEarly()?"":" disabled")+
           ' title="'+(earlyOk(e)?"Paid from his real clock-in":"Paid from the job start time (7:00) however early he clocks in")+(e.early===undefined?" (default for a "+e.role+")":" (set by the office)")+(canEarly()?"":". A PM or admin can change this.")+'">'+
-          (earlyOk(e) ? '<select data-e="'+e.id+'" data-p="earlyMax"'+(canEarly()?"":" disabled")+' title="The earliest he can clock in and be paid, before the shift start" style="display:block;margin:4px auto 0;font-size:12px;min-width:0">'+[[0,"any time"],[15,"15 min max"],[30,"30 min max"],[45,"45 min max"],[60,"1 hr max"]].map(o=>'<option value="'+o[0]+'"'+(earlyCap(e)===o[0]?" selected":"")+">"+o[1]+"</option>").join("")+"</select>" : "")+'</td>'+
+          (earlyOk(e) ? '<select data-e="'+e.id+'" data-p="earlyMax"'+(canEarly()?"":" disabled")+' title="How far before the shift start his pay can begin. He can still clock in earlier; the time before this is not paid." style="display:block;margin:4px auto 0;font-size:12px;min-width:0">'+[[0,"any time"],[15,"15 min max"],[30,"30 min max"],[45,"45 min max"],[60,"1 hr max"]].map(o=>'<option value="'+o[0]+'"'+(earlyCap(e)===o[0]?" selected":"")+">"+o[1]+"</option>").join("")+"</select>" : "")+'</td>'+
         (adm ? '<td class="n"><input class="h num" type="number" step="0.01" data-e="'+e.id+'" data-p="rate" value="'+(e.rate||0)+'"></td>'+
                '<td class="n num">'+money((e.rate||0)*db.settings.otMult)+"</td>"+
                '<td class="n num">'+money((e.rate||0)*db.settings.dtMult)+"</td>" : "")+
@@ -5382,12 +5382,12 @@ function wireK(){
     }
     await fresh;
     K.empId = empId;
-    { const e = emp(empId), cap = earlyCap(e), night = !!e && e.crew==="night", lim = cap || (night ? nightEarlyMin() : 0);   // v85: his own limit beats the crew's, day or night
-      if(e && (night || cap) && lim > 0 && !K.moving){
-        const nowIso = T.now(), ns = T.atHM(T.dateOf(nowIso), night ? jobNightStart(j) : jobStart(j));
+    { const e = emp(empId), lim = nightEarlyMin();                       // v86: a man with his own early limit is never turned away; his pay just starts at the limit
+      if(e && e.crew==="night" && lim > 0 && !K.moving && !earlyCap(e)){
+        const nowIso = T.now(), ns = T.atHM(T.dateOf(nowIso), jobNightStart(j));
         if(ns && ms(nowIso) < ms(ns) - lim*60000 && ms(nowIso) > ms(ns) - 12*3600000){      // (after midnight he is late for last night's shift, not early for tonight's)
           const from = new Date(ms(ns) - lim*60000).toISOString();
-          K.msg = "Too early. "+(night?"Night shift on ":"")+crewJobTitle(j)+" starts at "+T.clock(ns)+"; you can clock in from "+T.clock(from)+". Come back then.";
+          K.msg = "Too early. Night shift on "+crewJobTitle(j)+" starts at "+T.clock(ns)+"; you can clock in from "+T.clock(from)+". Come back then.";
           K.screen="done"; drawK(); return;
         }
       }
@@ -5817,8 +5817,8 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http"))
    keep running an old copy for days. Every 10 minutes (and whenever it wakes
    up) it checks GitHub for a newer version; if there is one it reloads itself
    the next time the keypad is sitting idle. The office gets a Reload button. */
-const APP_VERSION = "v85";                /* the label people see: from v63 on it is the same number as the build */
-const APP_BUILD = 85;                     /* what the update check compares (sw.js CACHE "adman-field-v82"); bump both together */
+const APP_VERSION = "v86";                /* the label people see: from v63 on it is the same number as the build */
+const APP_BUILD = 86;                     /* what the update check compares (sw.js CACHE "adman-field-v82"); bump both together */
 const SAMPLE_HINT = "";
 if(SAMPLE_HINT){ $("kHint").textContent = SAMPLE_HINT; $("kHint").hidden = false; }
 let UPD = {ready:null, checking:false};
