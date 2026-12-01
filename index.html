@@ -2978,7 +2978,8 @@ function renderCrew(keepFilters){
       if(p==="early"){ if(!canEarly()){ renderCrew(true); return; } const want=ev.target.checked, dflt=(e.role==="foreman"||e.role==="super"); if(want===dflt) delete e.early; else e.early=want; save(); renderCrew(true); return; }
       if(p==="earlyMax"){ if(!canEarly()){ renderCrew(true); return; } if(+v>0) e.earlyMax = +v; else delete e.earlyMax; save(); renderCrew(true); return; }
       e[p] = p==="active" ? ev.target.checked : (p==="rate" ? +v||0 : v);
-      if(p==="cls"){ const r=syncRoleToClass(e); if(r==="foreman") tell(e.name+" is a foreman in the app now. Pick his color."); else if(r==="employee") tell(e.name+" is a regular employee in the app now."); }
+      if(p==="cls"){ const r=syncRoleToClass(e); if(r==="foreman") tell(e.name+" is a foreman in the app now. Pick his color."); else if(r==="employee"){ const under = db.employees.filter(x=>x.reportsTo===e.id && x.active!==false);   // v87: his men lose their jobs on the tablet until they are moved
+          tell(e.name+" is a regular employee in the app now."+(under.length ? " "+under.length+" "+(under.length===1?"man still reports":"men still report")+" to him and will not be able to clock in until you pick a new foreman under Reports to: "+under.map(x=>x.name).join(", ")+"." : "")); } }
       if(p==="role" && OFFICE.includes(v) && e.crew!=="") { /* office people may still work a crew */ }
       if(p==="reportsTo" && v && underOf(e.id).has(v)){ tell("That would make a loop in the chain."); renderCrew(true); return; }
       save(); if(p!=="name" && p!=="pin") renderCrew(true);
@@ -5222,7 +5223,7 @@ function drawK(){
     c.innerHTML = '<h3>'+(K.moving?"Moving: ":"")+(tabs.length>1 ? "Pick your project, then your job" : fl.length===1 ? esc(fl[0])+": pick your job" : "Pick your job")+'</h3><div class="k-body">'+
       (K.moving ? '<div class="onclock">You stay on the clock: this closes your time on '+esc(crewJobTitle(job((openPunch(K.empId)||{}).jobId)))+' and starts it on the job you pick.</div>' : "")+splitUi+
       (tabs.length>1 ? '<div class="ktabs">'+tabs.map(t=>'<button data-fold="'+esc(t)+'" class="'+(t===K.proj?"on":"")+'">'+((onJob && (t==="*" ? loose : projOf(t,all)).some(j=>j.id===onJob))?'<span class="dot"></span>':"")+(t==="*"?"Other jobs":esc(t))+"<small>"+(function(){ const n=(t==="*"?loose:projOf(t,all)).length, k=(t==="*"?loose:projOf(t,all)).filter(j=>pick.includes(j.id)).length; return k ? k+" of "+n+" picked" : n+" job"+(n===1?"":"s"); })()+"</small></button>").join("")+"</div>" : "")+
-      (list.length ? list.map(btn).join("") : '<div class="empty">No jobs for you yet. See your foreman.</div>')+
+      (list.length ? list.map(btn).join("") : '<div class="empty">'+(function(){ const e=emp(K.empId), b=e&&emp(e.reportsTo); return !e ? "No jobs for you yet. See your foreman." : !b ? "No jobs for you yet: nobody is set as your foreman in the app. Tell the office to set Reports to for "+esc(e.name)+" on the Employees tab." : !leadOf(e.id) ? "No jobs for you yet: you report to "+esc(b.name)+" in the app, and he is not set as a foreman. Tell the office to pick your foreman under Reports to on the Employees tab." : "No jobs for you yet: your foreman is not assigned to a job. See your foreman."; })()+'</div>')+
       '<button class="b ghost big" data-k="back">Back</button></div>';
   }
   else if(K.screen==="off"){
@@ -5817,8 +5818,8 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http"))
    keep running an old copy for days. Every 10 minutes (and whenever it wakes
    up) it checks GitHub for a newer version; if there is one it reloads itself
    the next time the keypad is sitting idle. The office gets a Reload button. */
-const APP_VERSION = "v86";                /* the label people see: from v63 on it is the same number as the build */
-const APP_BUILD = 86;                     /* what the update check compares (sw.js CACHE "adman-field-v82"); bump both together */
+const APP_VERSION = "v87";                /* the label people see: from v63 on it is the same number as the build */
+const APP_BUILD = 87;                     /* what the update check compares (sw.js CACHE "adman-field-v82"); bump both together */
 const SAMPLE_HINT = "";
 if(SAMPLE_HINT){ $("kHint").textContent = SAMPLE_HINT; $("kHint").hidden = false; }
 let UPD = {ready:null, checking:false};
