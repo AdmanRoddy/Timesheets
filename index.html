@@ -544,6 +544,7 @@ button.lnk{background:none;border:0;padding:0;font:inherit;color:var(--red);text
         <label class="f">Under<select id="cfUnder"></select></label>
         <label class="f">Show<select id="cfActive"><option value="active">Active only</option><option value="">Everyone</option><option value="inactive">Inactive only</option></select></label>
         <label class="f">Sort by<select id="cfSort"><option value="last">Last name</option><option value="first">First name</option><option value="num">Number</option><option value="cls">Classification</option><option value="crew">Crew</option></select></label>
+        <button class="b ghost" id="cDl" title="Downloads the list as it shows below (Active only unless you change Show) as an Excel file">Download this list</button>
       </div>
       <p class="mini" id="crewCount" style="margin:8px 0 0"></p>
       <div id="crewTable"></div>
@@ -1835,6 +1836,14 @@ function halfRound(t){
 /* paid from his real clock-in on a job with the start-time rule: supers, GFs and foremen by default; a PM or admin can
    switch it on or off for anyone (Employees tab) */
 const earlyOk = e => !!e && (e.early===true || (e.early!==false && (e.role==="foreman" || e.role==="super")));
+/* v88: a man with his own start time (Employees tab: 7:00 on a 6:30 job) is figured from it on day shift - his start,
+   his quitting time, his grace window - on whatever job he is on */
+const ownStart = e => (e && /^\d{2}:\d{2}$/.test(e.start||"")) ? e.start : "";
+function jobOf(p, j){
+  j = j || job(p.ruleJob) || job(p.jobId);
+  const s = okShift(p.shift)==="day" ? ownStart(emp(p.empId)) : "";
+  return (j && s) ? Object.assign({}, j, {start:s}) : j;
+}
 /* v85: a personal limit on how early a man who is paid from his real clock-in may start (Employees tab, minutes; 0 = no limit) */
 const earlyCap = e => (e && +e.earlyMax > 0) ? +e.earlyMax : 0;
 const capIso = (startIso, e) => new Date(ms(startIso) - earlyCap(e)*60000).toISOString();
@@ -1851,7 +1860,7 @@ function graceEnd(j, quitIso, outIso){
 /* his clock-out fell in a grace window on a half-hour-rule day: the half hour after it is already paid */
 function graceHit(p){
   if(!p || !p.tout || okShift(p.shift)!=="day") return false;
-  const j = job(p.ruleJob) || job(p.jobId); if(!jobRound(j)) return false;
+  const j = jobOf(p); if(!jobRound(j)) return false;
   const quit = jobQuitIso(j, p.date || T.dateOf(p.tin)); if(!quit) return false;
   return !!graceEnd(j, quit, p.tout);
 }
@@ -1880,7 +1889,7 @@ function legBefore(p){
     .sort((a,b)=>ms(b.tout)-ms(a.tout))[0] || null;                      // strictly earlier, so the chain always runs back in time and ends
 }
 function paidSpan(p){
-  const j = job(p.ruleJob) || job(p.jobId), raw = {tin:p.tin, tout:p.tout||null, rounded:false};   // a split day follows the first job's rule on every leg
+  const j = jobOf(p), raw = {tin:p.tin, tout:p.tout||null, rounded:false};   // a split day follows the first job's rule on every leg
   if(!p.tin) return raw;
   let tin = p.tin, tout = p.tout || null;
   if(jobRound(j)){
@@ -1976,7 +1985,7 @@ function evenShare(p, g){
 }
 /* Reg/OT/DT for one punch by the clock. `used`: the Reg and 1.5x his earlier legs today already took (figured here if not given) */
 function clockSplit(p, j, used){
-  j = job(p.ruleJob) || j;   // v84: a day split across POs keeps the first PO's start and quitting time on every leg (the same job its rounding follows)
+  j = jobOf(p, job(p.ruleJob) || j);   // v88: his own start time, if he has one. v84: a day split across POs keeps the first PO's start and quitting time on every leg (the same job its rounding follows)
   const H = Math.round((p.tout ? punchHours(p) : (+p.hours||0))*100)/100;   // from the clock times as they stand, never an older rule's figure
   const z = {rt:0, ot:0, dt:0};
   if(!(H>0) || !p.tin || !p.tout) return Object.assign(z, {rt:H});
@@ -2021,6 +2030,7 @@ function clockSplit(p, j, used){
   const room = Math.max(0, W - (+used.ot||0));                           // 4 hours of 1.5x a day, then 2x
   if(ot > room + 0.001){ dt = r2(dt + ot - room); ot = r2(room); }
   const why = dayTxt+(night?" night":"")+", "+T.clock(start.toISOString())+" start: Reg to "+T.clock(quit.toISOString())+", OT to "+T.clock(otEnd.toISOString())+", then DT"+
+    (!night && ownStart(emp(p.empId)) ? " (his own start time, set on the Employees tab)" : "")+
     (slide>0.001 ? "; in "+hrs(slide)+" h late and stayed late: the windows moved "+hrs(slide)+" h later" : "")+
     (early>0.001 ? "; in before the start ("+hrs(early)+" h) is "+(db.settings.earlyAs==="ot"?"OT":"DT") : "")+
     ((used.rt||used.ot) ? "; earlier legs today used "+hrs(used.rt||0)+" Reg, "+hrs(used.ot||0)+" OT" : "");
@@ -2948,7 +2958,7 @@ function renderCrew(keepFilters){
     : CF.active==="inactive" ? list.length+" inactive" : all.length+" people on the list";
   $("crewTable").innerHTML = !list.length
     ? (all.length ? '<div class="empty">Nobody matches that search.</div>' : '<div class="empty">'+(seesAll()?"No employees yet. Add the men on the crews. You only do this once.":"Nobody reports to you yet. Add your men here, or have an admin point them at you on the Employees tab.")+'</div>')
-  : '<table><thead><tr><th style="width:90px">Number</th><th>Name</th><th>Class</th><th>Crew</th>'+(rol?'<th>Role</th>':"")+'<th>Reports to</th><th>Color</th><th title="Paid from his real clock-in on jobs with the start-time rule">Before start</th>'+(adm?'<th class="n">Cost $/hr</th><th class="n">OT $/hr</th><th class="n">DT $/hr</th>':"")+'<th>Active</th><th></th></tr></thead><tbody>'+
+  : '<table><thead><tr><th style="width:90px">Number</th><th>Name</th><th>Class</th><th>Crew</th>'+(rol?'<th>Role</th>':"")+'<th>Reports to</th><th>Color</th><th title="Paid from his real clock-in on jobs with the start-time rule">Before start</th><th title="Only for a man whose day starts at a different time than his job. Blank = the job start time.">Own start</th>'+(adm?'<th class="n">Cost $/hr</th><th class="n">OT $/hr</th><th class="n">DT $/hr</th>':"")+'<th>Active</th><th></th></tr></thead><tbody>'+
       list.map(e=>'<tr><td><input type="text" inputmode="numeric" maxlength="8" data-e="'+e.id+'" data-p="pin" value="'+esc(e.pin||"")+'" style="width:80px"></td>'+
         '<td><input type="text" data-e="'+e.id+'" data-p="name" value="'+esc(e.name)+'"></td>'+
         '<td><select data-e="'+e.id+'" data-p="cls"><option value="">Pick</option>'+abc(CLASSES).map(c=>'<option value="'+c+'"'+(e.cls===c?" selected":"")+">"+c+"</option>").join("")+(e.cls&&!CLASSES.includes(e.cls)?'<option value="'+esc(e.cls)+'" selected>'+esc(e.cls)+"</option>":"")+"</select></td>"+
@@ -2962,6 +2972,7 @@ function renderCrew(keepFilters){
         '<td style="text-align:center"><input type="checkbox" data-e="'+e.id+'" data-p="early"'+(earlyOk(e)?" checked":"")+(canEarly()?"":" disabled")+
           ' title="'+(earlyOk(e)?"Paid from his real clock-in":"Paid from the job start time (7:00) however early he clocks in")+(e.early===undefined?" (default for a "+e.role+")":" (set by the office)")+(canEarly()?"":". A PM or admin can change this.")+'">'+
           (earlyOk(e) ? '<select data-e="'+e.id+'" data-p="earlyMax"'+(canEarly()?"":" disabled")+' title="How far before the shift start his pay can begin. He can still clock in earlier; the time before this is not paid." style="display:block;margin:4px auto 0;font-size:12px;min-width:0">'+[[0,"any time"],[15,"15 min max"],[30,"30 min max"],[45,"45 min max"],[60,"1 hr max"]].map(o=>'<option value="'+o[0]+'"'+(earlyCap(e)===o[0]?" selected":"")+">"+o[1]+"</option>").join("")+"</select>" : "")+'</td>'+
+        '<td><input type="time" step="1800" data-e="'+e.id+'" data-p="start" value="'+ownStart(e)+'"'+(canEarly()?"":" disabled")+' title="'+(ownStart(e)?"His Reg / OT is figured from this start time on day shift, not the job start":"Blank: he follows the start time of the job he is on")+(canEarly()?"":". A PM or admin can change this.")+'" style="width:104px"></td>'+
         (adm ? '<td class="n"><input class="h num" type="number" step="0.01" data-e="'+e.id+'" data-p="rate" value="'+(e.rate||0)+'"></td>'+
                '<td class="n num">'+money((e.rate||0)*db.settings.otMult)+"</td>"+
                '<td class="n num">'+money((e.rate||0)*db.settings.dtMult)+"</td>" : "")+
@@ -2976,6 +2987,8 @@ function renderCrew(keepFilters){
         tell("Someone already uses "+v+"."); renderCrew(); return;
       }
       if(p==="early"){ if(!canEarly()){ renderCrew(true); return; } const want=ev.target.checked, dflt=(e.role==="foreman"||e.role==="super"); if(want===dflt) delete e.early; else e.early=want; save(); renderCrew(true); return; }
+      if(p==="start"){ if(!canEarly()){ renderCrew(true); return; } if(/^\d{2}:\d{2}$/.test(v)) e.start = v; else delete e.start; save(); renderCrew(true);
+        if(e.start) tell(e.name+" is now figured from a "+T.clock(T.atHM(D.iso(new Date()), e.start))+" start on day shift. Days already on a daily keep their old Reg / OT until you tap Re-figure."); return; }
       if(p==="earlyMax"){ if(!canEarly()){ renderCrew(true); return; } if(+v>0) e.earlyMax = +v; else delete e.earlyMax; save(); renderCrew(true); return; }
       e[p] = p==="active" ? ev.target.checked : (p==="rate" ? +v||0 : v);
       if(p==="cls"){ const r=syncRoleToClass(e); if(r==="foreman") tell(e.name+" is a foreman in the app now. Pick his color."); else if(r==="employee"){ const under = db.employees.filter(x=>x.reportsTo===e.id && x.active!==false);   // v87: his men lose their jobs on the tablet until they are moved
@@ -3817,6 +3830,22 @@ $("hPrint").onclick = ()=>{
   const done = ()=>{ document.body.classList.remove("phere"); window.removeEventListener("afterprint", done); };
   window.addEventListener("afterprint", done); setTimeout(done, 60000);
   try{ window.print(); }catch(e){ done(); tell("This device would not print. Download the list instead."); }
+};
+/* v88: the Employees list, as filtered and sorted on screen, as an Excel file (no pay rates) */
+$("cDl").onclick = async ()=>{
+  const all = ((canRoles() || (ME&&(ME.role==="pm"||ME.role==="safety"))) ? db.employees : crewOnly()).filter(e=>canSeeEmp(e.id));
+  const list = crewFilter(all).sort(crewSort); if(!list.length) return tell("Nobody on the list to download.");
+  const B = v => ({v, bold:true});
+  const what = CF.active==="active" ? "Active employees" : CF.active==="inactive" ? "Inactive employees" : "All employees";
+  const rows = [[B("ADMAN ELECTRIC, INC.: "+what)],
+    [list.length+" "+(list.length===1?"person":"people")+". "+$("crewCount").textContent+". Pulled "+D.us(D.iso(new Date()))+" "+T.clock(new Date().toISOString())+(ME&&ME.name?" by "+ME.name:"")+"."], [],
+    [B("Employee"),B("Employee No."),B("Classification"),B("Crew"),B("Role"),B("Reports to"),B("Foreman"),B("Active")]];
+  list.forEach(e=>rows.push([e.name, String(e.pin||""), e.cls||"", e.crew==="night"?"Night":e.crew==="day"?"Day":"Office", leadTag(e), (emp(e.reportsTo)||{}).name||"", e.role==="foreman" ? "" : ((foremanOf(e.id)||{}).name||""), e.active===false?"No":"Yes"]));
+  try{
+    const zip = await AdmanExport.buildWeekly(TPL_WEEK, [], [{name:"Employees", rows, widths:[28,13,20,9,12,24,24,8], landscape:true}], JSZip);
+    const blob = await zip.generateAsync({type:"blob", mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+    dl(blob, safe("Adman Employee List - "+D.us(D.iso(new Date())))+".xlsx");
+  }catch(err){ tell("Could not build the file: "+err.message); }
 };
 $("hGo").onclick = async ()=>{
   const H = whosHere(); if(!H) return tell("Pick a date and a time.");
@@ -5818,8 +5847,8 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http"))
    keep running an old copy for days. Every 10 minutes (and whenever it wakes
    up) it checks GitHub for a newer version; if there is one it reloads itself
    the next time the keypad is sitting idle. The office gets a Reload button. */
-const APP_VERSION = "v87";                /* the label people see: from v63 on it is the same number as the build */
-const APP_BUILD = 87;                     /* what the update check compares (sw.js CACHE "adman-field-v82"); bump both together */
+const APP_VERSION = "v88";                /* the label people see: from v63 on it is the same number as the build */
+const APP_BUILD = 88;                     /* what the update check compares (sw.js CACHE "adman-field-v82"); bump both together */
 const SAMPLE_HINT = "";
 if(SAMPLE_HINT){ $("kHint").textContent = SAMPLE_HINT; $("kHint").hidden = false; }
 let UPD = {ready:null, checking:false};
