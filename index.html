@@ -1836,6 +1836,10 @@ function halfRound(t){
 /* paid from his real clock-in on a job with the start-time rule: supers, GFs and foremen by default; a PM or admin can
    switch it on or off for anyone (Employees tab) */
 const earlyOk = e => !!e && (e.early===true || (e.early!==false && (e.role==="foreman" || e.role==="super")));
+/* v89: a job whose crew may come in early for overtime (in at 6:30 on a 7:00 to 3:30 job): the earliest time the
+   early men are paid from. The start time stays the real start, so the early half hour is OT and a man in at 7:00
+   gets a plain 8 Reg. Blank = nobody is paid before the start (except the men ticked Before start). */
+const jobEarly = j => { const v = (j && j.estart) || ""; return (/^\d{2}:\d{2}$/.test(v) && v < jobStart(j)) ? v : ""; };
 /* v88: a man with his own start time (Employees tab: 7:00 on a 6:30 job) is figured from it on day shift - his start,
    his quitting time, his grace window - on whatever job he is on */
 const ownStart = e => (e && /^\d{2}:\d{2}$/.test(e.start||"")) ? e.start : "";
@@ -1898,7 +1902,8 @@ function paidSpan(p){
     if(okShift(p.shift)==="day"){
       const date = p.date || T.dateOf(p.tin);
       const start = T.atHM(date, jobStart(j)), quit = jobQuitIso(j, date);
-      if(start && ms(p.tin) < ms(start) && !earlyOk(emp(p.empId))) tin = start;   // in early: pays from the start of the shift (not supers, GFs, foremen)
+      if(start && ms(p.tin) < ms(start) && !earlyOk(emp(p.empId))){ const ef = jobEarly(j) ? T.atHM(date, jobEarly(j)) : "";   // in early: pays from the start of the shift (not supers, GFs, foremen)
+        tin = ef ? (ms(tin) < ms(ef) ? ef : tin) : start; }                 // v89: unless the job pays its early men from an earlier time
       else if(start && earlyCap(emp(p.empId)) && ms(tin) < ms(capIso(start, emp(p.empId)))) tin = capIso(start, emp(p.empId));   // v85: his own limit (30 minutes early, say)
       const mid = p.split && sameDayAll(p).some(x=>x && x.split===p.split && x.id!==p.id && String(x.tin) > String(p.tin));   // a split day's hand-off between POs is not a clock-out
       if(quit && p.tout && !mid){
@@ -3179,6 +3184,7 @@ function renderJobs(){
              '<button class="b ghost sm" data-jrates="'+j.id+'">PO rates: '+(Object.keys(j.rates||{}).length?Object.keys(j.rates).length+" custom":"defaults")+"</button></div>":"")+
         '<div class="jrow jtime"><label class="f jsel">Work week<select data-j="'+j.id+'" data-p="sched"><option value="">Default: '+(db.settings.sched==="4x10"?"4 × 10s":"5 × 8s")+'</option><option value="5x8"'+(j.sched==="5x8"?" selected":"")+'>5 × 8s (Mon–Fri)</option><option value="4x10"'+(j.sched==="4x10"?" selected":"")+'>4 × 10s (Mon–Thu)</option></select></label>'+
           '<label class="f jnum" style="flex-basis:130px">Start time<input type="time" data-j="'+j.id+'" data-p="start" value="'+esc(j.start||"")+'" placeholder="'+esc(db.settings.startTime||"07:00")+'"></label>'+
+          '<label class="f jnum" style="flex-basis:130px" title="For a crew that may come in early for overtime: the earliest they are paid from. The time before the Start time is paid as overtime. Leave blank if nobody is paid before the start.">Early OT from<input type="time" data-j="'+j.id+'" data-p="estart" value="'+esc(j.estart||"")+'"></label>'+
           '<label class="f jnum" style="flex-basis:130px" title="Night crew clocking in before this are paid from it">Night start<input type="time" data-j="'+j.id+'" data-p="nstart" value="'+esc(j.nstart||"")+'" placeholder="'+esc(db.settings.nightStart||"18:00")+'"></label>'+
           '<label class="f jsel">Night shift<select data-j="'+j.id+'" data-p="nightShift"><option value="">Company default</option><option value="swing"'+(j.nightShift==="swing"?" selected":"")+'>Swing (+'+(+db.settings.swingPct||0)+'%)</option><option value="grave"'+(j.nightShift==="grave"?" selected":"")+'>Graveyard (+'+(+db.settings.gravePct||0)+'%)</option><option value="none"'+(j.nightShift==="none"?" selected":"")+'>No premium</option></select></label>'+
           '<span class="mini" style="padding-bottom:10px">Quits at '+(function(){ const st=T.atHM("2026-01-05", jobStart(j)); if(!st) return "?"; const q=new Date(new Date(st).getTime()+((jobSched(j)==="4x10"?10:8)+(+db.settings.mealMin||0)/60)*3600000); return T.clock(q.toISOString()); })()+' · OT until '+(function(){ const st=T.atHM("2026-01-05", jobStart(j)); if(!st) return "?"; const ten=jobSched(j)==="4x10"; const q=new Date(new Date(st).getTime()+((ten?10:8)+(ten?2:4)+(+db.settings.mealMin||0)/60)*3600000); return T.clock(q.toISOString()); })()+', then double time</span></div>'+
@@ -3204,6 +3210,8 @@ function renderJobs(){
       if(p==="rndGrace"){ j.rndGrace = +ev.target.value||0; save(); renderJobs(); offerRefigure(j); return; }
       if(p==="nstart"){ const v=ev.target.value; if(v && /^\d{2}:\d{2}$/.test(v) && !eveningHM(v)){ tell("Night start on "+j.po+": "+T.clock(T.atHM("2026-01-05", v))+" is a morning time. Pick a time between 2:00 PM and 11:59 PM, or leave it blank for the usual night start."); renderJobs(); return; }
         j.nstart = eveningHM(v); save(); renderJobs(); offerRefigureNight(j); return; }
+      if(p==="estart"){ const v=ev.target.value; if(v && !(/^\d{2}:\d{2}$/.test(v) && v < jobStart(j))){ tell("Early OT on "+j.po+" has to be earlier than the start time ("+T.clock(T.atHM("2026-01-05", jobStart(j)))+"). Leave it blank if nobody is paid before the start."); renderJobs(); return; }
+        if(v) j.estart = v; else delete j.estart; save(); renderJobs(); if(j.rnd) offerRefigure(j); return; }
       if(p==="sched"||p==="start"||p==="nightShift"){ j[p] = ev.target.value; if(p==="start" && j.start && !/^\d{2}:\d{2}$/.test(j.start)) j.start=""; save(); renderJobs(); if(j.rnd) offerRefigure(j); return; }
       if(p==="oh"||p==="profit") j[p] = ev.target.value==="" ? null : (+ev.target.value||0);
       else if(p==="markupOff"){ j.markupOff = ev.target.checked; save(); renderJobs(); return; }
@@ -5847,8 +5855,8 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http"))
    keep running an old copy for days. Every 10 minutes (and whenever it wakes
    up) it checks GitHub for a newer version; if there is one it reloads itself
    the next time the keypad is sitting idle. The office gets a Reload button. */
-const APP_VERSION = "v88";                /* the label people see: from v63 on it is the same number as the build */
-const APP_BUILD = 88;                     /* what the update check compares (sw.js CACHE "adman-field-v82"); bump both together */
+const APP_VERSION = "v89";                /* the label people see: from v63 on it is the same number as the build */
+const APP_BUILD = 89;                     /* what the update check compares (sw.js CACHE "adman-field-v82"); bump both together */
 const SAMPLE_HINT = "";
 if(SAMPLE_HINT){ $("kHint").textContent = SAMPLE_HINT; $("kHint").hidden = false; }
 let UPD = {ready:null, checking:false};
