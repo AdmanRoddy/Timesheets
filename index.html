@@ -119,6 +119,23 @@ td.n,th.n{text-align:right}
 td.n{font-family:"IBM Plex Mono",monospace;white-space:nowrap}
 td input,td select{width:100%;min-height:38px;padding:6px 8px;font-size:15px}
 td input[type=text]{min-width:170px}
+/* v91: the Employees list fits the window: the page widens on a wide screen and the columns tighten, so nothing scrolls sideways */
+main:has(#v-crew:not([hidden])){max-width:min(1760px,100%)}
+#crewTable th,#crewTable td{padding:6px 3px}
+#crewTable th{white-space:normal;line-height:1.15;vertical-align:bottom}
+#crewTable td input,#crewTable td select{min-width:0;padding:5px 5px;font-size:14px}
+#crewTable td input[data-p=pin]{width:62px!important}
+#crewTable td input[data-p=name]{min-width:118px}
+#crewTable td select[data-p=cls]{min-width:70px;max-width:150px}
+#crewTable td select[data-p=crew]{min-width:64px}
+#crewTable td select[data-p=role]{min-width:90px}
+#crewTable td select[data-p=reportsTo]{min-width:112px;max-width:190px}
+#crewTable td select[data-p=color]{min-width:78px!important}
+#crewTable td select[data-p=earlyMax]{max-width:112px;font-size:12px}
+#crewTable td input[data-p=start]{width:88px!important}
+#crewTable td input[data-p=rate]{width:66px;min-width:66px}
+#crewTable td input[type=checkbox]{width:auto;min-height:0}
+#crewTable .mini{font-size:11px;line-height:1.2}
 td input[data-p="pin"],td input[data-f="tin"],td input[data-f="tout"]{min-width:96px;width:96px}
 td select{min-width:150px}
 td select[data-p="crew"],td select[data-p="role"],td select[data-f="shift"]{min-width:110px}
@@ -5856,8 +5873,8 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http"))
    keep running an old copy for days. Every 10 minutes (and whenever it wakes
    up) it checks GitHub for a newer version; if there is one it reloads itself
    the next time the keypad is sitting idle. The office gets a Reload button. */
-const APP_VERSION = "v90";                /* the label people see: from v63 on it is the same number as the build */
-const APP_BUILD = 90;                     /* what the update check compares (sw.js CACHE "adman-field-v82"); bump both together */
+const APP_VERSION = "v91";                /* the label people see: from v63 on it is the same number as the build */
+const APP_BUILD = 91;                     /* what the update check compares (sw.js CACHE "adman-field-v82"); bump both together */
 const SAMPLE_HINT = "";
 if(SAMPLE_HINT){ $("kHint").textContent = SAMPLE_HINT; $("kHint").hidden = false; }
 let UPD = {ready:null, checking:false};
