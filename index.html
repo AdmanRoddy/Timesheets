@@ -1316,7 +1316,10 @@ const SHIFTS = ["day","night"];
 /* Adman classifications, in rank order. Every PO carries a rate for each; a man
    is charged at the greater of his own rate and the PO rate for his class. */
 /* foreman colors: a super picks one per foreman; the weekly tints each man's name by his foreman */
-const PALETTE = [["","None"],["FDE68A","Yellow"],["BFDBFE","Blue"],["BBF7D0","Green"],["FECACA","Red"],["DDD6FE","Purple"],["FED7AA","Orange"],["A7F3D0","Mint"],["F5D0FE","Pink"],["E5E7EB","Grey"],["99F6E4","Teal"]];
+const PALETTE = [["","None"],["FDE68A","Yellow"],["BFDBFE","Blue"],["BBF7D0","Green"],["FECACA","Red"],["DDD6FE","Purple"],["FED7AA","Orange"],["A7F3D0","Mint"],["F5D0FE","Pink"],["E5E7EB","Grey"],["99F6E4","Teal"],
+  /* v92: fifteen more, all light enough for black print on the sheets */
+  ["D9F99D","Lime"],["7DD3FC","Sky"],["C4B5FD","Lavender"],["FDA4AF","Rose"],["FDBA74","Peach"],["FCD34D","Gold"],["67E8F9","Aqua"],["C6E0B4","Sage"],
+  ["E7CBA9","Tan"],["F9A08B","Coral"],["A5B4FC","Periwinkle"],["F0ABFC","Magenta"],["6EE7B7","Seafoam"],["D4D48A","Olive"],["CBD5E1","Slate"]];
 function foremanOf(id){ const e=emp(id); if(!e) return null; if(e.role==="foreman") return e; return bossOf(id,"foreman"); }
 function foremanColor(id){ const f=foremanOf(id); return f && f.color ? f.color : ""; }
 const CLASSES = ["Superintendent","General Foreman","Nonworking Foreman","Foreman","Safety","Energy Marshall","Surveyor/BIM","JW w/ Welding","JW Cable Splicer","JW Tech","JW",
@@ -5873,8 +5876,8 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http"))
    keep running an old copy for days. Every 10 minutes (and whenever it wakes
    up) it checks GitHub for a newer version; if there is one it reloads itself
    the next time the keypad is sitting idle. The office gets a Reload button. */
-const APP_VERSION = "v91";                /* the label people see: from v63 on it is the same number as the build */
-const APP_BUILD = 91;                     /* what the update check compares (sw.js CACHE "adman-field-v82"); bump both together */
+const APP_VERSION = "v92";                /* the label people see: from v63 on it is the same number as the build */
+const APP_BUILD = 92;                     /* what the update check compares (sw.js CACHE "adman-field-v82"); bump both together */
 const SAMPLE_HINT = "";
 if(SAMPLE_HINT){ $("kHint").textContent = SAMPLE_HINT; $("kHint").hidden = false; }
 let UPD = {ready:null, checking:false};
