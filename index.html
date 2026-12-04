@@ -3693,7 +3693,8 @@ let REPORT = {list:[], title:""};
    date; for the night crew before noon it is the day before, when their shift started. */
 const ABS = {live:true};
 function absNowFill(){ const n=new Date(); $("aDate").value=D.iso(n); $("aTime").value=String(n.getHours()).padStart(2,"0")+":"+String(n.getMinutes()).padStart(2,"0"); }
-function leadOf(id){ let e=emp(id), n=0; while(e && e.reportsTo && n++<20){ e=emp(e.reportsTo); if(e && (e.role==="foreman"||e.role==="super")) return e; } return null; }   // the foreman, or the GF/super he answers to
+function leadOf(id){ let e=emp(id), n=0; if(e && e.role==="foreman") return e;   /* v90: a foreman heads his own crew, he is not listed under the GF or foreman he reports to */
+  while(e && e.reportsTo && n++<20){ e=emp(e.reportsTo); if(e && (e.role==="foreman"||e.role==="super")) return e; } return null; }   // the foreman, or the GF/super he answers to
 const lastFirst = n => { const p=String(n||"").trim().split(/\s+/); return p.length>1 ? p[p.length-1]+" "+p.slice(0,-1).join(" ") : (p[0]||""); };
 function absentees(){
   if(ABS.live || !$("aDate").value || !$("aTime").value) absNowFill();
@@ -5855,8 +5856,8 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http"))
    keep running an old copy for days. Every 10 minutes (and whenever it wakes
    up) it checks GitHub for a newer version; if there is one it reloads itself
    the next time the keypad is sitting idle. The office gets a Reload button. */
-const APP_VERSION = "v89";                /* the label people see: from v63 on it is the same number as the build */
-const APP_BUILD = 89;                     /* what the update check compares (sw.js CACHE "adman-field-v82"); bump both together */
+const APP_VERSION = "v90";                /* the label people see: from v63 on it is the same number as the build */
+const APP_BUILD = 90;                     /* what the update check compares (sw.js CACHE "adman-field-v82"); bump both together */
 const SAMPLE_HINT = "";
 if(SAMPLE_HINT){ $("kHint").textContent = SAMPLE_HINT; $("kHint").hidden = false; }
 let UPD = {ready:null, checking:false};
